@@ -14,7 +14,7 @@
 //
 //   node main.ts
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -45,6 +45,19 @@ function validateLine(line: string): void {
   if (line !== line.trimEnd()) {
     throw new Error("entry must not end with whitespace");
   }
+  // Leading whitespace is just as invisible and just as costly against
+  // the character limit, and it would make the judged line start with
+  // a blank the author never intended.
+  if (line !== line.trimStart()) {
+    throw new Error("entry must not start with whitespace");
+  }
+  // Control characters (tabs, escape sequences, NULs) are not printable
+  // text: the gate reads UTF-8 text, and a stray control byte could be
+  // stripped or mangled between the file and the judge, changing the
+  // line that actually gets read.
+  if (/[\u0000-\u001f\u007f]/.test(line)) {
+    throw new Error("entry must not contain control characters");
+  }
 }
 
 function fail(message: string): never {
@@ -70,6 +83,9 @@ const dir = outputDir();
 mkdirSync(dir, { recursive: true });
 const outPath = join(dir, "entry.txt");
 writeFileSync(outPath, LINE, "utf8");
+// Pin the output mode to 0644 regardless of the umask the grader runs
+// with, so the scorer can always read entry.txt back.
+chmodSync(outPath, 0o644);
 
 // Read the file back and confirm what landed on disk is byte-identical
 // to the validated line: a truncated or mangled write must fail loudly
